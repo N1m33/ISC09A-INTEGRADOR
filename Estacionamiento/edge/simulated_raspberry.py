@@ -6,6 +6,7 @@ Lazo Inductivo, Semáforos y Sistema de Emergencia (Enclavamiento y LEDs Rojos).
 No requiere hardware físico ni librerías externas complejas.
 """
 
+import os
 import time
 import json
 import threading
@@ -16,7 +17,19 @@ except ImportError:
     HAS_URLLIB = False
 
 
-BACKEND_URL = "http://localhost:5000/api/v1"
+# URL del backend. En Azure: export BACKEND_URL="https://<tu-app>.azurewebsites.net/api/v1"
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:5000/api/v1").rstrip("/")
+# Debe coincidir con Edge__DeviceKey del App Service. Nunca subirla al repo.
+DEVICE_KEY = os.environ.get("EDGE_DEVICE_KEY", "")
+
+
+def _headers(extra=None):
+    h = {"Content-Type": "application/json"}
+    if DEVICE_KEY:
+        h["X-Device-Key"] = DEVICE_KEY
+    if extra:
+        h.update(extra)
+    return h
 
 state = {
     "pluma_angulo": 0.0,            # 0.0° (Cerrada) a 90.0° (Abierta)
@@ -42,8 +55,8 @@ def notificar_backend_barrera(comando, motivo="Simulador Raspberry Pi"):
     try:
         url = f"{BACKEND_URL}/access/barrier"
         payload = json.dumps({"laneId": "carril-01", "command": comando, "reason": motivo}).encode('utf-8')
-        req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json'})
-        urllib.request.urlopen(req, timeout=1.0)
+        req = urllib.request.Request(url, data=payload, headers=_headers())
+        urllib.request.urlopen(req, timeout=5.0)
     except Exception:
         pass  # Modo autónomo local si el backend no está corriendo
 
@@ -99,7 +112,7 @@ def probar_azure():
         return
     try:
         url = f"{BACKEND_URL}/azure/status"
-        req = urllib.request.Request(url)
+        req = urllib.request.Request(url, headers=_headers())
         with urllib.request.urlopen(req, timeout=6.0) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             print("\n" + "="*65)
@@ -135,7 +148,7 @@ def simular_ciclo_paso(placa="ABC-123-D"):
             req = urllib.request.Request(
                 f"{BACKEND_URL}/access/evaluate",
                 data=json.dumps({"laneId": "carril-01", "laneType": "ENTRY", "placa": placa, "confianza": 0.98}).encode('utf-8'),
-                headers={'Content-Type': 'application/json'}
+                headers=_headers()
             )
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 eval_data = json.loads(resp.read().decode('utf-8'))

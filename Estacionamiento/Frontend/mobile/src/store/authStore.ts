@@ -1,7 +1,11 @@
 import { create } from 'zustand';
 import { saveSecureItem, removeSecureItem, getSecureItem, STORAGE_KEYS } from '@/services/secureStore';
 import { authenticateWithBiometrics } from '@/services/biometrics';
-import { request } from '@/services/apiClient';
+import { request, setUnauthorizedHandler } from '@/services/apiClient';
+
+// Modo demo: solo si EXPO_PUBLIC_DEMO_MODE=true y el backend NO responde (sin red),
+// se entra con un perfil local. Con backend disponible siempre se usa el JWT real.
+const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
 export type UserRole = 'ADMIN' | 'CUSTOMER';
 
@@ -95,6 +99,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         };
 
         await saveSecureItem(STORAGE_KEYS.AUTH_TOKEN, response.data.token);
+        await saveSecureItem(STORAGE_KEYS.USER_PROFILE, JSON.stringify(profile));
         set({
           isAuthenticated: true,
           isLoading: false,
@@ -104,11 +109,21 @@ export const useAuthStore = create<AuthState>((set) => ({
         });
         return { success: true, role };
       }
+
+      if (response.status !== 0 || !DEMO_MODE) {
+        set({ isLoading: false });
+        return {
+          success: false,
+          error: response.status === 0
+            ? `No se pudo conectar con el servidor. ${response.error ?? ''}`.trim()
+            : response.error || 'Credenciales incorrectas.',
+        };
+      }
     } catch {
       // Fallback si no hay red o backend está iniciando
     }
 
-    // 2. Fallback de detección inteligente de rol local
+    // 2. Fallback (solo modo demo y sin conexión) de detección inteligente de rol local
     const normalizedEmail = email.toLowerCase().trim();
     const isAdmin = normalizedEmail.includes('admin') || normalizedEmail.includes('carlos');
     const selectedUser = isAdmin ? ADMIN_USER : CUSTOMER_USER;
@@ -161,6 +176,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         };
 
         await saveSecureItem(STORAGE_KEYS.AUTH_TOKEN, response.data.token);
+        await saveSecureItem(STORAGE_KEYS.USER_PROFILE, JSON.stringify(profile));
         set({
           isAuthenticated: true,
           isLoading: false,
@@ -170,8 +186,18 @@ export const useAuthStore = create<AuthState>((set) => ({
         });
         return { success: true };
       }
+
+      if (response.status !== 0 || !DEMO_MODE) {
+        set({ isLoading: false });
+        return {
+          success: false,
+          error: response.status === 0
+            ? `No se pudo conectar con el servidor. ${response.error ?? ''}`.trim()
+            : response.error || 'No se pudo crear la cuenta.',
+        };
+      }
     } catch {
-      // Fallback local autónomo
+      // Fallback local autónomo (solo modo demo)
     }
 
     const customerId = `cust-${Date.now()}`;
@@ -200,21 +226,38 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   loginWithBiometrics: async () => {
-    const success = await authenticateWithBiometrics('Ingresar a AeroPark con Face ID');
-    if (success) {
-      set({
-        isAuthenticated: true,
-        user: CUSTOMER_USER,
-        token: 'biometric-token',
-        role: 'CUSTOMER',
-      });
-      return true;
+    // La biometría solo desbloquea una sesión real guardada (token JWT + perfil).
+    const savedToken = await getSecureItem(STORAGE_KEYS.AUTH_TOKEN);
+    const savedProfile = await getSecureItem(STORAGE_KEYS.USER_PROFILE);
+    if (!savedToken || !savedProfile) {
+      if (!DEMO_MODE) return false;
     }
-    return false;
+
+    const success = await authenticateWithBiometrics('Ingresar a AeroPark con Face ID');
+    if (!success) return false;
+
+    if (savedToken && savedProfile) {
+      try {
+        const profile = JSON.parse(savedProfile) as UserProfile;
+        set({ isAuthenticated: true, user: profile, token: savedToken, role: profile.role });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    set({
+      isAuthenticated: true,
+      user: CUSTOMER_USER,
+      token: 'demo-biometric-token',
+      role: 'CUSTOMER',
+    });
+    return true;
   },
 
   logout: async () => {
     await removeSecureItem(STORAGE_KEYS.AUTH_TOKEN);
+    await removeSecureItem(STORAGE_KEYS.USER_PROFILE);
     set({
       isAuthenticated: false,
       user: null,
@@ -230,3 +273,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     }));
   },
 }));
+
+// Si el backend responde 401 (token vencido o inválido), se cierra la sesión.
+setUnauthorizedHandler(() => {
+  const { isAuthenticated, logout } = useAuthStore.getState();
+  if (isAuthenticated) {
+    void logout();
+  }
+});

@@ -6,6 +6,7 @@ const STORAGE_KEYS = {
   REFRESH_TOKEN: 'aeropark_refresh_token',
   BIOMETRIC_PREF: 'aeropark_biometric_enabled',
   ACTIVE_SESSION_ID: 'aeropark_active_session_id',
+  USER_PROFILE: 'aeropark_user_profile',
 } as const;
 
 export const saveSecureItem = async (key: string, value: string): Promise<void> => {

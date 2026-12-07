@@ -16,7 +16,8 @@
       "bundleIdentifier": "com.aeropark.mobility",
       "infoPlist": {
         "NSFaceIDUsageDescription": "AeroPark utiliza Face ID para autenticar de forma segura el acceso vehicular y pagos con un toque."
-      }
+      },
+      "buildNumber": "1"
     },
     "android": {
       "adaptiveIcon": {
@@ -24,7 +25,13 @@
         "backgroundColor": "#000000"
       },
       "package": "com.aeropark.mobility",
-      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT", "CAMERA"]
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "CAMERA",
+        "VIBRATE"
+      ],
+      "versionCode": 1
     },
     "web": {
       "favicon": "./src/assets/logo/aeropark_logo_mark_small.png",
@@ -37,6 +44,9 @@
           "faceIDPermission": "Permite a AeroPark autenticar con Face ID."
         }
       ]
-    ]
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
   }
 }

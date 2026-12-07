@@ -16,6 +16,7 @@ import { PillButton } from '@/components/ui/PillButton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PlateBadge } from '@/components/ui/PlateBadge';
 import { useAuthStore } from '@/store/authStore';
+import { api } from '@/services/apiClient';
 import { ApplePalette, Radii } from '@/theme/tokens';
 import Svg, { Rect, Circle, Line, Polyline, Polygon, G, Path, Text as SvgText } from 'react-native-svg';
 import {
@@ -349,9 +350,9 @@ export const AdminWorkspaceScreen: React.FC = () => {
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/v1/admin/dashboard');
-        if (res.ok) {
-          const data = await res.json();
+        const res = await api.get<any>('/v1/admin/dashboard', { timeoutMs: 6000 });
+        if (res.data) {
+          const data = res.data;
           setIsBackendSynced(true);
           if (data.bays && data.bays.length > 0) {
             setBays(
@@ -372,6 +373,8 @@ export const AdminWorkspaceScreen: React.FC = () => {
           if (data.barrierStatus) {
             setBarrierOpen(data.barrierStatus === 'OPEN');
           }
+        } else {
+          setIsBackendSynced(false);
         }
       } catch {
         setIsBackendSynced(false);
@@ -390,17 +393,13 @@ export const AdminWorkspaceScreen: React.FC = () => {
 
     if (isBackendSynced) {
       try {
-        const res = await fetch(`http://localhost:5000/api/v1/bays/${bay.id}/toggle`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            newStatus: isFree ? 'occupied' : 'free',
-            plate: isFree ? 'NUE-901-B' : '—',
-            vehicle: isFree ? 'BMW i4 M50' : 'Despejado',
-          }),
+        const res = await api.post<any>(`/v1/bays/${bay.id}/toggle`, {
+          newStatus: isFree ? 'occupied' : 'free',
+          plate: isFree ? 'NUE-901-B' : '—',
+          vehicle: isFree ? 'BMW i4 M50' : 'Despejado',
         });
-        if (res.ok) {
-          const updated = await res.json();
+        if (res.data) {
+          const updated = res.data;
           setBays((prev) =>
             prev.map((b) =>
               b.id === bay.id
@@ -466,14 +465,10 @@ export const AdminWorkspaceScreen: React.FC = () => {
 
     if (isBackendSynced) {
       try {
-        await fetch('http://localhost:5000/api/v1/access/barrier', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            laneId: selectedLane,
-            command: command,
-            reason: 'Acción manual desde consola React Native',
-          }),
+        await api.post('/v1/access/barrier', {
+          laneId: selectedLane,
+          command: command,
+          reason: 'Acción manual desde consola React Native',
         });
       } catch {}
     }

@@ -5,6 +5,7 @@ using AirportParking.Application.DTOs;
 using AirportParking.Domain.Entities;
 using AirportParking.Infrastructure;
 using AirportParking.Infrastructure.Azure;
+using AirportParking.API.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,21 +14,32 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 // Configurar Servicios de Arquitectura Limpia
 builder.Services.AddOpenApi();
 builder.Services.AddInfrastructureServices();
+builder.Services.AddSingleton<JwtTokenService>();
 
 // Habilitar CORS para permitir llamadas desde el Panel Admin Web y la App Móvil Expo
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyMethod()
-              .AllowAnyHeader();
+        // En Azure: Cors__AllowedOrigins = "https://mi-web.azurestaticapps.net,https://otro.com".
+        // Si está vacío se permite todo (la app nativa no usa CORS; solo afecta a la versión web).
+        var origins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (origins.Length > 0)
+            policy.WithOrigins(origins).AllowAnyMethod().AllowAnyHeader();
+        else
+            policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
     });
 });
 
 var app = builder.Build();
 
 app.UseCors("AllowAll");
+app.UseJwtAuth();
+
+// Salud para Azure App Service (Health check) y pruebas rápidas desde el celular.
+app.MapGet("/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
 
 if (app.Environment.IsDevelopment())
 {
@@ -39,7 +51,7 @@ if (app.Environment.IsDevelopment())
 // ==============================================================================
 var authGroup = app.MapGroup("/api/v1/auth").WithTags("Authentication");
 
-authGroup.MapPost("/login", async (LoginRequest request, IParkingStore store, IPasswordHasher hasher) =>
+authGroup.MapPost("/login", async (LoginRequest request, IParkingStore store, IPasswordHasher hasher, JwtTokenService jwt) =>
 {
     var emailHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Email.ToLowerInvariant())));
     var customer = await store.GetCustomerByEmailHashAsync(emailHash);
@@ -49,11 +61,18 @@ authGroup.MapPost("/login", async (LoginRequest request, IParkingStore store, IP
         return Results.Json(new { error = "Credenciales incorrectas o usuario no registrado." }, statusCode: 401);
     }
 
-    var token = $"ey-aeropark-{Guid.NewGuid():N}";
+    var token = jwt.CreateToken(customer.Id, request.Email, customer.Role);
     return Results.Ok(new AuthResponse(token, customer.Id, customer.Nombre, request.Email, customer.Role));
 });
 
-authGroup.MapPost("/register", async (RegisterRequest request, IParkingStore store, IPasswordHasher hasher, ICryptographyService crypto) =>
+authGroup.MapGet("/me", (HttpContext ctx) => Results.Ok(new
+{
+    customerId = ctx.CustomerId(),
+    email = ctx.User.FindFirst(JwtTokenService.ClaimEmail)?.Value,
+    role = ctx.User.FindFirst(JwtTokenService.ClaimRole)?.Value
+})).RequireUser();
+
+authGroup.MapPost("/register", async (RegisterRequest request, IParkingStore store, IPasswordHasher hasher, ICryptographyService crypto, JwtTokenService jwt) =>
 {
     var emailHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Email.ToLowerInvariant())));
     var existing = await store.GetCustomerByEmailHashAsync(emailHash);
@@ -96,18 +115,22 @@ authGroup.MapPost("/register", async (RegisterRequest request, IParkingStore sto
         await store.AddVehicleAsync(vehicle);
     }
 
-    var token = $"ey-aeropark-{Guid.NewGuid():N}";
+    var token = jwt.CreateToken(newCustomer.Id, request.Email, "CUSTOMER");
     return Results.Created($"/api/v1/auth/me", new AuthResponse(token, newCustomer.Id, newCustomer.Nombre, request.Email, "CUSTOMER"));
 });
 
 // ==============================================================================
 // 2. Endpoints de Vehículos (/api/v1/vehicles)
 // ==============================================================================
-var vehicleGroup = app.MapGroup("/api/v1/vehicles").WithTags("Vehicles");
+var vehicleGroup = app.MapGroup("/api/v1/vehicles").WithTags("Vehicles").RequireUser();
 
-vehicleGroup.MapGet("/", async (IParkingStore store, string? customerId) =>
+// El cliente solo ve lo suyo (customerId del token). Un admin puede consultar otro con ?customerId=.
+static string ResolveCustomerId(HttpContext ctx, string? requested) =>
+    ctx.IsAdmin() && !string.IsNullOrWhiteSpace(requested) ? requested : ctx.CustomerId()!;
+
+vehicleGroup.MapGet("/", async (HttpContext ctx, IParkingStore store, string? customerId) =>
 {
-    var cid = customerId ?? "cust-01";
+    var cid = ResolveCustomerId(ctx, customerId);
     var vehicles = await store.GetVehiclesByCustomerAsync(cid);
     var dtos = vehicles.Select(v => new VehicleDto(
         v.Id,
@@ -122,9 +145,9 @@ vehicleGroup.MapGet("/", async (IParkingStore store, string? customerId) =>
     return Results.Ok(dtos);
 });
 
-vehicleGroup.MapPost("/", async (RegisterVehicleRequest req, IParkingStore store, string? customerId) =>
+vehicleGroup.MapPost("/", async (HttpContext ctx, RegisterVehicleRequest req, IParkingStore store, string? customerId) =>
 {
-    var cid = customerId ?? "cust-01";
+    var cid = ResolveCustomerId(ctx, customerId);
     var cleanPlate = req.Placa.Replace("-", "").Replace(" ", "").Trim().ToUpperInvariant();
 
     var vehicle = new Vehicle
@@ -164,12 +187,12 @@ bookingGroup.MapGet("/availability", async (IParkingStore store) =>
     return Results.Ok(availability);
 });
 
-bookingGroup.MapPost("/", async (CreateBookingRequest req, IParkingStore store) =>
+bookingGroup.MapPost("/", async (HttpContext ctx, CreateBookingRequest req, IParkingStore store) =>
 {
     var booking = new Booking
     {
         Id = $"book-{Guid.NewGuid():N}"[..10],
-        CustomerId = req.CustomerId,
+        CustomerId = ResolveCustomerId(ctx, req.CustomerId),
         VehicleId = req.VehicleId,
         ZoneId = req.Zone,
         FechaInicio = req.FechaInicio,
@@ -181,19 +204,20 @@ bookingGroup.MapPost("/", async (CreateBookingRequest req, IParkingStore store) 
 
     await store.AddBookingAsync(booking);
     return Results.Created($"/api/v1/bookings/{booking.Id}", booking);
-});
+}).RequireUser();
 
-bookingGroup.MapGet("/my", async (IParkingStore store, string? customerId) =>
+bookingGroup.MapGet("/my", async (HttpContext ctx, IParkingStore store, string? customerId) =>
 {
-    var cid = customerId ?? "cust-01";
+    var cid = ResolveCustomerId(ctx, customerId);
     var bookings = await store.GetBookingsByCustomerAsync(cid);
     return Results.Ok(bookings);
-});
+}).RequireUser();
 
 // ==============================================================================
 // 4. Endpoints de Acceso LPR y Barrera (/api/v1/access)
 // ==============================================================================
-var accessGroup = app.MapGroup("/api/v1/access").WithTags("Access & Lanes");
+// Raspberry (X-Device-Key) o personal de operación (JWT ADMIN).
+var accessGroup = app.MapGroup("/api/v1/access").WithTags("Access & Lanes").RequireAdminOrDevice();
 
 accessGroup.MapPost("/evaluate", async (AccessEvaluationRequest request, IAccessDecisionService decisionService) =>
 {
@@ -325,12 +349,12 @@ bayGroup.MapPost("/{id}/toggle", async (string id, HttpContext context, IParking
         elapsed,
         bay.RatePerHour
     ));
-});
+}).RequireAdminOrDevice();
 
 // ==============================================================================
 // 6. Dashboard Administrativo y Telemetría (/api/v1/admin)
 // ==============================================================================
-var adminGroup = app.MapGroup("/api/v1/admin").WithTags("Admin & Operations");
+var adminGroup = app.MapGroup("/api/v1/admin").WithTags("Admin & Operations").RequireAdmin();
 
 adminGroup.MapGet("/dashboard", async (IParkingStore store) =>
 {
@@ -458,7 +482,7 @@ azureGroup.MapPost("/vision/ocr", async (HttpRequest request, IAzureVisionServic
     }
 
     return Results.BadRequest(new { error = "Debe enviar imagen binaria en el body o un JSON con 'imageUrl'." });
-});
+}).RequireAdminOrDevice();
 
 azureGroup.MapPost("/servicebus/test", async (AzureTestMessageRequest req, IAzureServiceBusService bus) =>
 {
@@ -468,13 +492,13 @@ azureGroup.MapPost("/servicebus/test", async (AzureTestMessageRequest req, IAzur
         dispatchedAt = DateTime.UtcNow
     });
     return Results.Ok(new { success = ok, queue = "estacionamiento-events" });
-});
+}).RequireAdminOrDevice();
 
 azureGroup.MapPost("/communication/alert", async (AzureAlertRequest req, IAzureCommunicationService comms) =>
 {
     var ok = await comms.SendSecurityAlertAsync(req.Message ?? "Alerta de Seguridad Aeropark", req.Recipient);
     return Results.Ok(new { success = ok });
-});
+}).RequireAdminOrDevice();
 
 app.Run();
 

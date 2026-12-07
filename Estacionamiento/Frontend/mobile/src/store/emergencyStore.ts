@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { Platform } from 'react-native';
+import { Platform, Vibration } from 'react-native';
+import { api } from '@/services/apiClient';
 
 export type EmergencyType = 'intrusion' | 'fire' | 'panic' | 'mechanical_estop';
 export type LedStrobeMode = 'flash_3hz' | 'sos' | 'steady';
@@ -53,7 +54,12 @@ let gainNode: any = null;
 let sirenTimer: any = null;
 
 const playWebSiren = () => {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  // En Android/iOS no existe Web Audio: usamos vibración repetida como alerta.
+  if (Platform.OS !== 'web') {
+    Vibration.vibrate([0, 600, 300, 600], true);
+    return;
+  }
+  if (typeof window === 'undefined') return;
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
@@ -88,6 +94,9 @@ const playWebSiren = () => {
 };
 
 const stopWebSiren = () => {
+  if (Platform.OS !== 'web') {
+    Vibration.cancel();
+  }
   if (sirenTimer) {
     clearInterval(sirenTimer);
     sirenTimer = null;
@@ -182,17 +191,11 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     playWebSiren();
 
     // Notificar al backend si está corriendo
-    try {
-      fetch('http://localhost:5000/api/v1/access/barrier', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          laneId: 'carril-01',
-          command: 'EMERGENCY_LOCK',
-          reason: `PARO DE EMERGENCIA: ${reasonText}`,
-        }),
-      }).catch(() => {});
-    } catch {}
+    api.post('/v1/access/barrier', {
+      laneId: 'carril-01',
+      command: 'EMERGENCY_LOCK',
+      reason: `PARO DE EMERGENCIA: ${reasonText}`,
+    }).catch(() => {});
 
     const newLogs: EmergencyLog[] = [
       {
@@ -253,17 +256,11 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     const now = Date.now();
 
     // Notificar al backend desbloqueo
-    try {
-      fetch('http://localhost:5000/api/v1/access/barrier', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          laneId: 'carril-01',
-          command: 'CLOSE',
-          reason: 'Restablecimiento post-emergencia por Supervisor',
-        }),
-      }).catch(() => {});
-    } catch {}
+    api.post('/v1/access/barrier', {
+      laneId: 'carril-01',
+      command: 'CLOSE',
+      reason: 'Restablecimiento post-emergencia por Supervisor',
+    }).catch(() => {});
 
     const disarmLog: EmergencyLog = {
       id: `${now}-disarm`,

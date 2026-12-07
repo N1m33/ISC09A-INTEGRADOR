@@ -1,0 +1,40 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "ALLOW_HTTP": "true"
+      }
+    },
+    "lan": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "ALLOW_HTTP": "true",
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.100:5000/api"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://aeropark-isc09.azurewebsites.net/api"
+      }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://aeropark-isc09.azurewebsites.net/api"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

@@ -102,7 +102,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister }
 
           <TouchableOpacity
             style={styles.biometricBtn}
-            onPress={loginWithBiometrics}
+            onPress={async () => {
+              const ok = await loginWithBiometrics();
+              if (!ok) {
+                Alert.alert(
+                  'Biometría no disponible',
+                  'Primero inicia sesión con tu correo y contraseña en este dispositivo.'
+                );
+              }
+            }}
             activeOpacity={0.7}
           >
             <Text style={styles.biometricText}>Ingresar con Face ID / Huella</Text>
