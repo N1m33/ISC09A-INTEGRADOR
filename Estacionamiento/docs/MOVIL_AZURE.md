@@ -46,7 +46,7 @@ Recursos en el grupo `nube9no` (suscripción Azure for Students), todos en opcio
 |---|---|---|
 | Azure SQL (oferta gratis) | servidor `estacionamientosql`, base **`aeropark`** | Gratis cada mes: 100,000 vCore-segundos y 32 GB. Si se agota, **se pausa** en lugar de cobrar. Tablas en el esquema `aeropark`, más una copia de `dbo.cajones` y `dbo.historial_asignaciones`. |
 | Container Apps (consumo) | entorno `env-aeropark`, app **`aeropark-api`** | Se apaga sola (0 réplicas) cuando no hay tráfico. 0.25 vCPU / 0.5 GiB. Sin Log Analytics, para no generar costo. |
-| Imagen | `ghcr.io/isc09upa/aeropark-api:latest` | La construye GitHub Actions (`.github/workflows/aeropark-backend.yml`). |
+| Imagen | `ghcr.io/<dueño>/aeropark-api:latest` (dueño = `isc09upa` o tu usuario si usas un fork) | La construye GitHub Actions (`.github/workflows/aeropark-backend.yml`). |
 
 **URL del backend:** `https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io`
 
@@ -58,7 +58,7 @@ Recursos en el grupo `nube9no` (suscripción Azure for Students), todos en opcio
 Para cambiar a una imagen nueva (Cloud Shell del portal):
 
 ```bash
-az containerapp update -g nube9no -n aeropark-api --image ghcr.io/isc09upa/aeropark-api:latest
+az containerapp update -g nube9no -n aeropark-api --image ghcr.io/<dueño>/aeropark-api:latest
 ```
 
 > Para no salirse de lo gratis: el plan de consumo regala cada mes 180,000 vCPU-segundos y 360,000 GiB-segundos. Si la Raspberry manda datos cada 2–3 s las 24 horas, la app nunca se apaga y se pasa del regalo (unos US$14 al mes con 0.25 vCPU). Enciende la Raspberry solo en pruebas o demos, o haz que mande el estado solo cuando cambie.
