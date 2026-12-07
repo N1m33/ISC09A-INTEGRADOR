@@ -11,11 +11,24 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructureServices(
         this IServiceCollection services,
-        Action<AzureSettings>? configureAzure = null)
+        Action<AzureSettings>? configureAzure = null,
+        string? sqlConnectionString = null)
     {
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
         services.AddSingleton<ICryptographyService, Aes256GcmCryptographyService>();
-        services.AddSingleton<IParkingStore, InMemoryParkingStore>();
+
+        // Azure SQL si hay cadena de conexión (ConnectionStrings__Sql); si no, datos en memoria.
+        if (!string.IsNullOrWhiteSpace(sqlConnectionString))
+        {
+            services.AddSingleton<IParkingStore>(sp => new SqlParkingStore(
+                sqlConnectionString,
+                sp.GetRequiredService<IPasswordHasher>(),
+                sp.GetRequiredService<ICryptographyService>()));
+        }
+        else
+        {
+            services.AddSingleton<IParkingStore, InMemoryParkingStore>();
+        }
         services.AddScoped<IAccessDecisionService, AccessDecisionService>();
 
         // Cargar archivo .env local si existe

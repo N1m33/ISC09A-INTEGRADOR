@@ -1,0 +1,53 @@
+# AeroPark · Compila el backend .NET y publica la imagen en GitHub Container Registry (gratis).
+# Azure Container Apps descarga la imagen ghcr.io/isc09upa/aeropark-api:latest.
+name: AeroPark backend (imagen)
+
+on:
+  push:
+    branches: [ "estacionamiento/movil-azure", "estacionamiento/develop" ]
+    paths:
+      - "Estacionamiento/Backend/**"
+      - "Estacionamiento/database/azure-sql/**"
+      - ".github/workflows/aeropark-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/isc09upa/aeropark-api
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Compilar y probar
+        working-directory: Estacionamiento/Backend
+        run: |
+          dotnet build EstacionamientoInteligente.API/EstacionamientoInteligente.API.csproj -c Release
+          dotnet test EstacionamientoInteligente.UnitTests/EstacionamientoInteligente.UnitTests.csproj -c Release --verbosity minimal
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: Estacionamiento
+          file: Estacionamiento/Backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=AeroPark backend (.NET 10)

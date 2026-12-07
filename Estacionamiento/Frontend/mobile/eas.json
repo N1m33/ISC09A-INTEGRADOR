@@ -24,13 +24,13 @@
       "distribution": "internal",
       "android": { "buildType": "apk" },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://aeropark-isc09.azurewebsites.net/api"
+        "EXPO_PUBLIC_API_URL": "https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io/api"
       }
     },
     "production": {
       "android": { "buildType": "app-bundle" },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://aeropark-isc09.azurewebsites.net/api"
+        "EXPO_PUBLIC_API_URL": "https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io/api"
       }
     }
   },

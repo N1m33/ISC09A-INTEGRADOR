@@ -13,7 +13,7 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 
 // Configurar Servicios de Arquitectura Limpia
 builder.Services.AddOpenApi();
-builder.Services.AddInfrastructureServices();
+builder.Services.AddInfrastructureServices(sqlConnectionString: builder.Configuration.GetConnectionString("Sql"));
 builder.Services.AddSingleton<JwtTokenService>();
 
 // Habilitar CORS para permitir llamadas desde el Panel Admin Web y la App Móvil Expo
@@ -40,6 +40,19 @@ app.UseJwtAuth();
 // Salud para Azure App Service (Health check) y pruebas rápidas desde el celular.
 app.MapGet("/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
+// Comprueba la base de datos (Azure SQL o memoria). La primera llamada puede tardar si la base estaba en pausa.
+app.MapGet("/api/health/db", async (IParkingStore store) =>
+{
+    try
+    {
+        var bays = (await store.GetAllBaysAsync()).Count();
+        return Results.Ok(new { status = "ok", store = store.GetType().Name, bays });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { status = "error", store = store.GetType().Name, error = ex.GetType().Name, message = ex.Message }, statusCode: 503);
+    }
+});
 
 if (app.Environment.IsDevelopment())
 {

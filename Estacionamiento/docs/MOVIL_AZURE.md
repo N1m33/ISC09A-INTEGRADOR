@@ -17,7 +17,7 @@ Rama: `estacionamiento/movil-azure` (sale de `estacionamiento/develop`).
 
 Usuarios de prueba (memoria del backend): `laura@aeropark.mx` y `admin@aeropark.mx`, contraseña `AeroPark2026!`.
 
-> El backend guarda los datos en memoria (`InMemoryParkingStore`): en App Service se reinician cada vez que la app se reinicia o se redespliega.
+> Si existe `ConnectionStrings__Sql`, el backend guarda los datos en Azure SQL (`SqlParkingStore`). Si no, los guarda en memoria y se borran al reiniciar.
 
 ## 1. Compilar y probar el backend en la laptop
 
@@ -38,33 +38,45 @@ Invoke-RestMethod http://localhost:5000/api/v1/vehicles -Headers @{ Authorizatio
 
 Sin el encabezado `Authorization`, `/api/v1/vehicles` debe responder 401.
 
-## 2. Publicar el backend en Azure App Service
+## 2. Backend en Azure (gratis)
 
-```powershell
-winget install -e --id Microsoft.AzureCLI      # solo la primera vez
-az login
-cd Estacionamiento
-Copy-Item Backend\.env.example Backend\.env    # llénalo desde el Portal de Azure (no se sube al repo)
-.\scripts\deploy-azure.ps1 -AppName aeropark-isc09
+Recursos en el grupo `nube9no` (suscripción Azure for Students), todos en opciones gratuitas:
+
+| Recurso | Nombre | Notas |
+|---|---|---|
+| Azure SQL (oferta gratis) | servidor `estacionamientosql`, base **`aeropark`** | Gratis cada mes: 100,000 vCore-segundos y 32 GB. Si se agota, **se pausa** en lugar de cobrar. Tablas en el esquema `aeropark`, más una copia de `dbo.cajones` y `dbo.historial_asignaciones`. |
+| Container Apps (consumo) | entorno `env-aeropark`, app **`aeropark-api`** | Se apaga sola (0 réplicas) cuando no hay tráfico. 0.25 vCPU / 0.5 GiB. Sin Log Analytics, para no generar costo. |
+| Imagen | `ghcr.io/isc09upa/aeropark-api:latest` | La construye GitHub Actions (`.github/workflows/aeropark-backend.yml`). |
+
+**URL del backend:** `https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io`
+
+- Salud: `/health` y `/api/health/db`. La segunda prueba la base; la primera vez puede tardar ~1 min si la base estaba en pausa.
+- El backend entra a SQL **sin contraseña** con su identidad administrada (usuario `aeropark-api` en la base, con roles de lectura, escritura y DDL).
+- Al arrancar, el backend crea las tablas que falten y siembra los usuarios demo.
+- No se usa App Service: Azure for Students tiene cuota 0 para el plan F1. `scripts/deploy-azure.ps1` queda solo como referencia.
+
+Para cambiar a una imagen nueva (Cloud Shell del portal):
+
+```bash
+az containerapp update -g nube9no -n aeropark-api --image ghcr.io/isc09upa/aeropark-api:latest
 ```
 
-- Si el nombre `aeropark-isc09` ya está ocupado, usa otro y cámbialo también en `Frontend/mobile/eas.json`.
-- Para volver a subir solo el código: `.\scripts\deploy-azure.ps1 -AppName aeropark-isc09 -SoloCodigo`.
-- Para ver los logs: `az webapp log tail -g rg-aeropark -n aeropark-isc09`.
-- Prueba: `https://aeropark-isc09.azurewebsites.net/health` y `/api/v1/azure/status`.
+> Para no salirse de lo gratis: el plan de consumo regala cada mes 180,000 vCPU-segundos y 360,000 GiB-segundos. Si la Raspberry manda datos cada 2–3 s las 24 horas, la app nunca se apaga y se pasa del regalo (unos US$14 al mes con 0.25 vCPU). Enciende la Raspberry solo en pruebas o demos, o haz que mande el estado solo cuando cambie.
 
 ## 3. Apuntar la Raspberry a Azure
 
-Obtén la clave de dispositivo (en la laptop):
+Clave de dispositivo (opcional, en el Cloud Shell del portal):
 
-```powershell
-az webapp config appsettings list -g rg-aeropark -n aeropark-isc09 --query "[?name=='Edge__DeviceKey'].value" -o tsv
+```bash
+KEY=$(openssl rand -base64 32); echo $KEY
+az containerapp secret set -g nube9no -n aeropark-api --secrets edge-key=$KEY
+az containerapp update -g nube9no -n aeropark-api --set-env-vars Edge__DeviceKey=secretref:edge-key
 ```
 
 En la Raspberry (`ssh alejandro@alexviramontes.local`), agrega a `~/.bashrc` (o al servicio systemd):
 
 ```bash
-export BACKEND_URL="https://aeropark-isc09.azurewebsites.net/api/v1"
+export BACKEND_URL="https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io/api/v1"
 export EDGE_DEVICE_KEY="<la clave de arriba>"
 ```
 
@@ -122,4 +134,3 @@ Este perfil compila con `EXPO_PUBLIC_API_URL` de Azure (HTTPS). Descarga el APK 
 - Integrar el código que no está en GitHub (`edge/raspberry/`, `/edge`, `/cliente`, `MiEstanciaScreen`, `OperacionPanel`) y protegerlo como se indica arriba.
 - Tiempo real: hoy el panel admin hace polling cada 5 s. Siguiente paso: SignalR.
 - Notificaciones push de emergencia (Expo Notifications).
-- Persistencia en Azure Tables en lugar de memoria.

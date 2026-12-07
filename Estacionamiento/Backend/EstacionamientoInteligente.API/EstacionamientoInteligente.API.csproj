@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Script de esquema de Azure SQL: lo ejecuta SqlParkingStore al arrancar -->
+    <Content Include="..\..\database\azure-sql\01_aeropark_schema.sql" Link="Sql\01_aeropark_schema.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\EstacionamientoInteligente.Application\EstacionamientoInteligente.Application.csproj" />
     <ProjectReference Include="..\EstacionamientoInteligente.Infrastructure\EstacionamientoInteligente.Infrastructure.csproj" />
   </ItemGroup>
