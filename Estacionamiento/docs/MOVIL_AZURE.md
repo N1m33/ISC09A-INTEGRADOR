@@ -51,9 +51,10 @@ Recursos en el grupo `nube9no` (suscripción Azure for Students), todos en opcio
 **URL del backend:** `https://aeropark-backend.jollyriver-5c3c7d32.centralus.azurecontainerapps.io`
 
 - Salud: `/health` y `/api/health/db`. La segunda prueba la base; la primera vez puede tardar ~1 min si la base estaba en pausa.
-- El backend entra a SQL **sin contraseña** con su identidad administrada (usuario `aeropark-backend` en la base, con roles de lectura, escritura y DDL).
+- El backend entra a SQL con un **usuario de base de datos con contraseña** (`aeropark_app`). La cadena de conexión está guardada como secreto en Container Apps (`sql-conn`), nunca en el repo.
+- Para IoT Hub usa la cadena de la política `service` (secreto `iot-service`) y para ver las fotos un SAS de solo lectura del contenedor (secreto `fotos-sas`, vence en 1 año).
+- Motivo: Azure creó el entorno como *Container Apps Express* (preview), que no deja actualizar apps con identidad administrada.
 - Al arrancar, el backend crea las tablas que falten y siembra los usuarios demo.
-- El entorno es de tipo *Consumption* clásico (`--enable-workload-profiles false`): los entornos *Express* no admiten identidad administrada.
 - No se usa App Service: Azure for Students tiene cuota 0 para el plan F1. `scripts/deploy-azure.ps1` queda solo como referencia.
 
 Para cambiar a una imagen nueva (Cloud Shell del portal):

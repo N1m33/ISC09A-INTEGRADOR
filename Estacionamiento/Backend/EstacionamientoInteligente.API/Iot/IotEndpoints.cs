@@ -22,7 +22,9 @@ namespace AirportParking.API.Iot;
 ///   Iot__DeviceId           raspberry-estacionamiento
 ///   Iot__WebhookKey         clave que va en la URL del webhook de Event Grid (?clave=...)
 ///   Iot__FotosContainerUrl  https://&lt;cuenta&gt;.blob.core.windows.net/fotos
-/// El backend usa su identidad administrada (sin claves) para IoT Hub y Blob Storage.
+///   Iot__ServiceConnectionString  cadena de la política "service" de IoT Hub (secreto) — para comandos
+///   Iot__FotosSas           token SAS de solo lectura del contenedor (secreto) — para ver fotos
+/// Si no hay cadena/SAS, se usa la identidad administrada.
 /// </summary>
 public static class IotEndpoints
 {
@@ -82,9 +84,14 @@ public static class IotEndpoints
             if (string.IsNullOrWhiteSpace(baseUrl)) return Results.Problem("Iot:FotosContainerUrl no configurado", statusCode: 503);
             if (!RutaFotoValida.IsMatch(ruta)) return Results.BadRequest(new { error = "Ruta de foto inválida." });
 
-            var token = await Credential.GetTokenAsync(new TokenRequestContext(["https://storage.azure.com/.default"]), default);
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/{ruta}");
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            var sas = config["Iot:FotosSas"]?.TrimStart('?');
+            using var req = new HttpRequestMessage(HttpMethod.Get,
+                string.IsNullOrWhiteSpace(sas) ? $"{baseUrl}/{ruta}" : $"{baseUrl}/{ruta}?{sas}");
+            if (string.IsNullOrWhiteSpace(sas))
+            {
+                var token = await Credential.GetTokenAsync(new TokenRequestContext(["https://storage.azure.com/.default"]), default);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            }
             req.Headers.Add("x-ms-version", "2023-11-03");
             using var resp = await Http.SendAsync(req);
             if (!resp.IsSuccessStatusCode)
@@ -198,17 +205,25 @@ public static class IotEndpoints
     /// <summary>Manda el comando a la Raspberry como direct method "comando" (identidad administrada, sin claves).</summary>
     public static async Task<(bool Ok, int Status, string Detalle)> EnviarComandoAsync(IConfiguration config, string accion, string objetivo)
     {
-        var host = config["Iot:HubHost"];
+        var cadena = ParsearCadena(config["Iot:ServiceConnectionString"]);
+        var host = cadena.GetValueOrDefault("HostName") ?? config["Iot:HubHost"];
         var device = config["Iot:DeviceId"];
         if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(device))
-            return (false, 503, "IoT Hub no configurado (Iot__HubHost / Iot__DeviceId).");
+            return (false, 503, "IoT Hub no configurado (Iot__ServiceConnectionString o Iot__HubHost, e Iot__DeviceId).");
 
         try
         {
-            var token = await Credential.GetTokenAsync(new TokenRequestContext(["https://iothubs.azure.net/.default"]), default);
             using var req = new HttpRequestMessage(HttpMethod.Post,
                 $"https://{host}/twins/{Uri.EscapeDataString(device)}/methods?api-version=2021-04-12");
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            if (cadena.TryGetValue("SharedAccessKey", out var clave) && cadena.TryGetValue("SharedAccessKeyName", out var politica))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", CrearSasIotHub(host, politica, clave));
+            }
+            else
+            {
+                var token = await Credential.GetTokenAsync(new TokenRequestContext(["https://iothubs.azure.net/.default"]), default);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            }
             req.Content = new StringContent(JsonSerializer.Serialize(new
             {
                 methodName = "comando",
@@ -360,6 +375,29 @@ public static class IotEndpoints
         var cobrado = await cmd.ExecuteScalarAsync();
         if (cobrado is decimal monto && monto > 0)
             await store.AddCashlessRevenueAsync(monto);
+    }
+
+    /// <summary>"HostName=...;SharedAccessKeyName=service;SharedAccessKey=..." -> diccionario.</summary>
+    private static Dictionary<string, string> ParsearCadena(string? cadena)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(cadena)) return d;
+        foreach (var parte in cadena.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var i = parte.IndexOf('=');
+            if (i > 0) d[parte[..i].Trim()] = parte[(i + 1)..].Trim();
+        }
+        return d;
+    }
+
+    /// <summary>Token SAS de IoT Hub (válido 1 hora) firmado con la clave de la política de acceso.</summary>
+    private static string CrearSasIotHub(string host, string politica, string claveBase64)
+    {
+        var recurso = Uri.EscapeDataString(host.ToLowerInvariant());
+        var expira = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
+        using var hmac = new System.Security.Cryptography.HMACSHA256(Convert.FromBase64String(claveBase64));
+        var firma = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{recurso}\n{expira}")));
+        return $"SharedAccessSignature sr={recurso}&sig={Uri.EscapeDataString(firma)}&se={expira}&skn={politica}";
     }
 
     private static bool Bool(JsonNode? n) =>
