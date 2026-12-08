@@ -45,20 +45,21 @@ Recursos en el grupo `nube9no` (suscripción Azure for Students), todos en opcio
 | Recurso | Nombre | Notas |
 |---|---|---|
 | Azure SQL (oferta gratis) | servidor `estacionamientosql`, base **`aeropark`** | Gratis cada mes: 100,000 vCore-segundos y 32 GB. Si se agota, **se pausa** en lugar de cobrar. Tablas en el esquema `aeropark`, más una copia de `dbo.cajones` y `dbo.historial_asignaciones`. |
-| Container Apps (consumo) | entorno `env-aeropark`, app **`aeropark-api`** | Se apaga sola (0 réplicas) cuando no hay tráfico. 0.25 vCPU / 0.5 GiB. Sin Log Analytics, para no generar costo. |
+| Container Apps (consumo) | entorno `env-aeropark-c`, app **`aeropark-backend`** | Se apaga sola (0 réplicas) cuando no hay tráfico. 0.25 vCPU / 0.5 GiB. Sin Log Analytics, para no generar costo. |
 | Imagen | `ghcr.io/<dueño>/aeropark-api:latest` (dueño = `isc09upa` o tu usuario si usas un fork) | La construye GitHub Actions (`.github/workflows/aeropark-backend.yml`). |
 
-**URL del backend:** `https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io`
+**URL del backend:** `https://aeropark-backend.jollyriver-5c3c7d32.centralus.azurecontainerapps.io`
 
 - Salud: `/health` y `/api/health/db`. La segunda prueba la base; la primera vez puede tardar ~1 min si la base estaba en pausa.
-- El backend entra a SQL **sin contraseña** con su identidad administrada (usuario `aeropark-api` en la base, con roles de lectura, escritura y DDL).
+- El backend entra a SQL **sin contraseña** con su identidad administrada (usuario `aeropark-backend` en la base, con roles de lectura, escritura y DDL).
 - Al arrancar, el backend crea las tablas que falten y siembra los usuarios demo.
+- El entorno es de tipo *Consumption* clásico (`--enable-workload-profiles false`): los entornos *Express* no admiten identidad administrada.
 - No se usa App Service: Azure for Students tiene cuota 0 para el plan F1. `scripts/deploy-azure.ps1` queda solo como referencia.
 
 Para cambiar a una imagen nueva (Cloud Shell del portal):
 
 ```bash
-az containerapp update -g nube9no -n aeropark-api --image ghcr.io/<dueño>/aeropark-api:latest
+az containerapp update -g nube9no -n aeropark-backend --image ghcr.io/<dueño>/aeropark-api:latest
 ```
 
 > Para no salirse de lo gratis: el plan de consumo regala cada mes 180,000 vCPU-segundos y 360,000 GiB-segundos. Si la Raspberry manda datos cada 2–3 s las 24 horas, la app nunca se apaga y se pasa del regalo (unos US$14 al mes con 0.25 vCPU). Enciende la Raspberry solo en pruebas o demos, o haz que mande el estado solo cuando cambie.
@@ -69,14 +70,14 @@ Clave de dispositivo (opcional, en el Cloud Shell del portal):
 
 ```bash
 KEY=$(openssl rand -base64 32); echo $KEY
-az containerapp secret set -g nube9no -n aeropark-api --secrets edge-key=$KEY
-az containerapp update -g nube9no -n aeropark-api --set-env-vars Edge__DeviceKey=secretref:edge-key
+az containerapp secret set -g nube9no -n aeropark-backend --secrets edge-key=$KEY
+az containerapp update -g nube9no -n aeropark-backend --set-env-vars Edge__DeviceKey=secretref:edge-key
 ```
 
 En la Raspberry (`ssh alejandro@alexviramontes.local`), agrega a `~/.bashrc` (o al servicio systemd):
 
 ```bash
-export BACKEND_URL="https://aeropark-api.bluebush-b68276be.centralus.azurecontainerapps.io/api/v1"
+export BACKEND_URL="https://aeropark-backend.jollyriver-5c3c7d32.centralus.azurecontainerapps.io/api/v1"
 export EDGE_DEVICE_KEY="<la clave de arriba>"
 ```
 
