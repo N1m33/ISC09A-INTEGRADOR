@@ -30,6 +30,9 @@ public sealed class SqlParkingStore : IParkingStore
 
     // ------------------------------------------------------------------ infraestructura
 
+    /// <summary>Conexión abierta (con el esquema ya creado) para consultas propias, p. ej. el módulo IoT.</summary>
+    public Task<SqlConnection> OpenConnectionAsync() => OpenAsync();
+
     private async Task<SqlConnection> OpenAsync()
     {
         await EnsureInitializedAsync();

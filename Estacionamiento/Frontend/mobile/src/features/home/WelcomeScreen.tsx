@@ -14,6 +14,7 @@ import { useVehicleStore } from '@/store/vehicleStore';
 import { usePaymentStore } from '@/store/paymentStore';
 import { Radii } from '@/theme/tokens';
 import { TabKey } from '@/navigation/TabNavigator';
+import { EstadoEnVivo } from '@/components/parking/EstadoEnVivo';
 
 import {
   IconParking,
@@ -95,6 +96,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onNavigateToTab })
             Panel de control vehicular inteligente. Selecciona un módulo para gestionar tu estancia o servicios.
           </Text>
         </View>
+
+        {/* Cajones libres en tiempo real (Raspberry -> IoT Hub -> backend) */}
+        <EstadoEnVivo modo="cliente" />
 
         {/* Quick Status Bar */}
         <View style={styles.statusBarCard}>

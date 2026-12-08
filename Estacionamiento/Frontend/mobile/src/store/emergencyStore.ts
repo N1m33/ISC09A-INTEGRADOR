@@ -258,7 +258,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     // Notificar al backend desbloqueo
     api.post('/v1/access/barrier', {
       laneId: 'carril-01',
-      command: 'CLOSE',
+      command: 'DISARM',
       reason: 'Restablecimiento post-emergencia por Supervisor',
     }).catch(() => {});
 

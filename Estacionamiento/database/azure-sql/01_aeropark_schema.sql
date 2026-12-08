@@ -192,3 +192,41 @@ CREATE TABLE aeropark.SystemState (
     UpdatedAt  DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
 );
 GO
+
+/* ---------------------------------------------------------------------------
+   Datos que manda la Raspberry por IoT Hub (Event Grid -> backend)
+   --------------------------------------------------------------------------- */
+
+-- Copia del registro de acceso de la Raspberry (tabla "Accesos" de smart_parking.py)
+IF OBJECT_ID(N'aeropark.EdgeAccesos', N'U') IS NULL
+CREATE TABLE aeropark.EdgeAccesos (
+    Id               NVARCHAR(80)  NOT NULL PRIMARY KEY,
+    Placa            NVARCHAR(20)  NOT NULL,
+    Estado           NVARCHAR(20)  NOT NULL,
+    TipoAsignacion   NVARCHAR(20)  NULL,
+    EspacioAsignado  INT           NULL,
+    EspacioReal      INT           NULL,
+    HoraEntrada      NVARCHAR(25)  NULL,
+    HoraEstacionado  NVARCHAR(25)  NULL,
+    HoraSalida       NVARCHAR(25)  NULL,
+    FotoEntrada      NVARCHAR(300) NULL,
+    FotoSalida       NVARCHAR(300) NULL,
+    Minutos          INT           NOT NULL DEFAULT 0,
+    Total            DECIMAL(10,2) NOT NULL DEFAULT 0,
+    CobroRegistrado  BIT           NOT NULL DEFAULT 0,
+    DeviceId         NVARCHAR(100) NULL,
+    UpdatedAt        DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_EdgeAccesos_Estado')
+    CREATE INDEX IX_EdgeAccesos_Estado ON aeropark.EdgeAccesos (Estado, Placa);
+GO
+
+-- Último estado completo de cada dispositivo (plumas, semáforos, emergencia...)
+IF OBJECT_ID(N'aeropark.EdgeEstado', N'U') IS NULL
+CREATE TABLE aeropark.EdgeEstado (
+    DeviceId     NVARCHAR(100)  NOT NULL PRIMARY KEY,
+    EstadoJson   NVARCHAR(MAX)  NOT NULL,
+    RecibidoEn   DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+);
+GO

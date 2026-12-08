@@ -112,3 +112,10 @@ desktop.ini
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+# Raspberry Pi: claves y datos locales (usa edge/raspberry/config_azure.example.py como plantilla)
+edge/raspberry/config_azure.py
+edge/raspberry/datos_locales/
+edge/raspberry/fotos/
+
+__pycache__/

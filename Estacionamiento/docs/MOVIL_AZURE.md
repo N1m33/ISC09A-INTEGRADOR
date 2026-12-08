@@ -64,42 +64,34 @@ az containerapp update -g nube9no -n aeropark-backend --image ghcr.io/<dueño>/a
 
 > Para no salirse de lo gratis: el plan de consumo regala cada mes 180,000 vCPU-segundos y 360,000 GiB-segundos. Si la Raspberry manda datos cada 2–3 s las 24 horas, la app nunca se apaga y se pasa del regalo (unos US$14 al mes con 0.25 vCPU). Enciende la Raspberry solo en pruebas o demos, o haz que mande el estado solo cuando cambie.
 
-## 3. Apuntar la Raspberry a Azure
+## 3. Raspberry Pi → Azure IoT Hub
 
-Clave de dispositivo (opcional, en el Cloud Shell del portal):
+```
+Raspberry (smart_parking.py + iot_conexion.py)
+   │  estado de cajones (solo si cambia + latido cada 60 s), eventos, accesos, fotos (file upload)
+   ▼
+Azure IoT Hub F1 (gratis, 8,000 mensajes/día) ──► Event Grid ──► backend /api/v1/iot/eventgrid ──► Azure SQL
+   ▲                                                                     │
+   └─────────── direct method "comando" (ABRIR/CERRAR/EMERGENCIA/DESARMAR) ◄┘  (botones de la app)
+```
+
+- IoT Hub: `aeropark-iot-isc09` (plan F1), dispositivo `raspberry-estacionamiento`.
+- Fotos: se guardan en Blob Storage (contenedor `fotos`) con el *file upload* de IoT Hub. La app las muestra con `/api/v1/iot/foto`, solo para admin.
+- La placa la sigue leyendo la Raspberry con Azure AI Vision (`VISION_ENDPOINT`/`VISION_KEY` en su `config_azure.py`). Si no hay clave, se escribe con el teclado.
+- La app consulta `/api/v1/parking/estado`, que trae los cajones libres y ocupados (sensores ultrasónicos) y los autos que están dentro (placa, cajón, hora y foto).
+
+### Configurar la Raspberry (`ssh alejandro@alexviramontes.local`)
 
 ```bash
-KEY=$(openssl rand -base64 32); echo $KEY
-az containerapp secret set -g nube9no -n aeropark-backend --secrets edge-key=$KEY
-az containerapp update -g nube9no -n aeropark-backend --set-env-vars Edge__DeviceKey=secretref:edge-key
+cd ~/estacionamiento            # carpeta donde está smart_parking.py
+pip3 install azure-iot-device azure-storage-blob
+nano config_azure.py            # pega IOTHUB_DEVICE_CONNECTION_STRING (y VISION_KEY si la usas)
+python3 smart_parking.py        # debe decir "IoT Hub: enviando estado, eventos y fotos a Azure."
 ```
 
-En la Raspberry (`ssh alejandro@alexviramontes.local`), agrega a `~/.bashrc` (o al servicio systemd):
+La cadena de conexión del dispositivo se copia del portal: **IoT Hub `aeropark-iot-isc09` → Dispositivos → `raspberry-estacionamiento` → Cadena de conexión principal**. Solo va en la Raspberry. `config_azure.py` está en `.gitignore` y nunca debe subirse al repo; la plantilla que sí se sube es `config_azure.example.py`.
 
-```bash
-export BACKEND_URL="https://aeropark-backend.jollyriver-5c3c7d32.centralus.azurecontainerapps.io/api/v1"
-export EDGE_DEVICE_KEY="<la clave de arriba>"
-```
-
-En el código real de la Raspberry (`app_conexion.py`), cada petición al backend debe llevar el encabezado:
-
-```python
-headers = {"Content-Type": "application/json", "X-Device-Key": os.environ.get("EDGE_DEVICE_KEY", "")}
-```
-
-Mientras `Edge__DeviceKey` no esté configurado en Azure, el backend acepta a la Raspberry sin clave (modo compatibilidad).
-
-### Endpoints `/edge/*` y `/cliente/*`
-
-Si se agregan al `Program.cs` (están en el código que aún no se ha subido), protégelos así:
-
-```csharp
-var edgeGroup = app.MapGroup("/api/v1/edge");            // GET estado/accesos/foto: abiertos o .RequireUser()
-edgeGroup.MapPost("/estado", ...).RequireAdminOrDevice(); // lo manda la Raspberry
-edgeGroup.MapPost("/comando", ...).RequireAdmin();        // solo operación
-var clienteGroup = app.MapGroup("/api/v1/cliente").RequireUser();
-// y dentro: if (!ctx.IsAdmin() && ctx.CustomerId() != customerId) return Results.Forbid();
-```
+Si `IOTHUB_DEVICE_CONNECTION_STRING` está vacío, `smart_parking.py` usa `app_conexion.py` como antes.
 
 ## 4. Probar la app en el celular
 

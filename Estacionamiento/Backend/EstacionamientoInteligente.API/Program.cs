@@ -6,6 +6,7 @@ using AirportParking.Domain.Entities;
 using AirportParking.Infrastructure;
 using AirportParking.Infrastructure.Azure;
 using AirportParking.API.Security;
+using AirportParking.API.Iot;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -238,10 +239,27 @@ accessGroup.MapPost("/evaluate", async (AccessEvaluationRequest request, IAccess
     return Results.Ok(result);
 });
 
-accessGroup.MapPost("/barrier", async (BarrierCommandRequest request, IAccessDecisionService decisionService) =>
+accessGroup.MapPost("/barrier", async (BarrierCommandRequest request, IAccessDecisionService decisionService, IConfiguration config) =>
 {
     var ok = await decisionService.SetBarrierStateAsync(request.LaneId, request.Command, request.Reason);
-    return Results.Ok(new { success = ok, command = request.Command });
+
+    // Si hay IoT Hub configurado, la orden también llega a la Raspberry real (direct method "comando").
+    var accion = request.Command.ToUpperInvariant() switch
+    {
+        "OPEN" => "ABRIR",
+        "CLOSE" => "CERRAR",
+        "EMERGENCY_LOCK" => "EMERGENCIA",
+        "DISARM" => "DESARMAR",
+        _ => null,
+    };
+    object? raspberry = null;
+    if (accion != null && !string.IsNullOrWhiteSpace(config["Iot:HubHost"]))
+    {
+        var objetivo = request.LaneId is "carril-02" or "salida" ? "salida" : "entrada";
+        var (enviado, _, detalle) = await IotEndpoints.EnviarComandoAsync(config, accion, objetivo);
+        raspberry = new { enviado, accion, objetivo, detalle };
+    }
+    return Results.Ok(new { success = ok, command = request.Command, raspberry });
 });
 
 // ==============================================================================
@@ -512,6 +530,9 @@ azureGroup.MapPost("/communication/alert", async (AzureAlertRequest req, IAzureC
     var ok = await comms.SendSecurityAlertAsync(req.Message ?? "Alerta de Seguridad Aeropark", req.Recipient);
     return Results.Ok(new { success = ok });
 }).RequireAdminOrDevice();
+
+// Raspberry Pi vía Azure IoT Hub (Event Grid -> backend -> SQL) y estado para la app
+app.MapIotEndpoints();
 
 app.Run();
 

@@ -17,6 +17,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PlateBadge } from '@/components/ui/PlateBadge';
 import { useAuthStore } from '@/store/authStore';
 import { api } from '@/services/apiClient';
+import { EstadoEnVivo } from '@/components/parking/EstadoEnVivo';
 import { ApplePalette, Radii } from '@/theme/tokens';
 import Svg, { Rect, Circle, Line, Polyline, Polygon, G, Path, Text as SvgText } from 'react-native-svg';
 import {
@@ -778,6 +779,9 @@ export const AdminWorkspaceScreen: React.FC = () => {
           {/* SECTION 1: 4 CAJONES IOT */}
           {activeTab === 'bays' && (
             <View style={styles.tabPane}>
+              {/* Datos reales de la Raspberry: cajones, autos dentro y fotos de placas */}
+              <EstadoEnVivo modo="admin" />
+
               {/* Top Summary KPI Cards */}
               <View style={styles.kpiRow}>
                 <BentoCard variant="elevated" style={styles.kpiCard}>
